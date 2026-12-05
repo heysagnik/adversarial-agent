@@ -73,5 +73,12 @@ class SignalTest(unittest.TestCase):
         self.assertAlmostEqual(rate.rate_per_s(200 * US_PER_S // 4), 4.0, delta=0.4)
 
 
+    def test_fast_volatility_reacts_to_a_jump_first(self) -> None:
+        slow, fast = EwmaVolatility(5.0, 1.0), EwmaVolatility(0.3, 1.0)
+        for vol in (slow, fast):
+            vol.update(0, 100.0)
+            vol.update(10_000, 110.0)
+        self.assertGreater(fast.variance_per_s, 10 * slow.variance_per_s)
+
 if __name__ == "__main__":
     unittest.main()

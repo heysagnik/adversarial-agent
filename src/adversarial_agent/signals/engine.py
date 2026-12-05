@@ -42,6 +42,9 @@ class SignalEngine:
         self.volatility = EwmaVolatility(cfg.vol_halflife_s, cfg.initial_vol_ticks_per_sqrt_s)
         self.markouts = MarkoutTracker(cfg.markout_horizon_us, cfg.markout_halflife_fills)
         self.flow = FlowImbalance(cfg.flow_halflife_s)
+        self.fast_volatility = (
+            EwmaVolatility(cfg.fast_vol_halflife_s, cfg.initial_vol_ticks_per_sqrt_s) if cfg.fast_vol_halflife_s > 0 else None
+        )
         self.drift = Drift(cfg.danger_halflife_s)
         self.fill_rate = RateEstimator(cfg.fill_rate_halflife_s)
         self._last_fill_ts: dict[Side, int | None] = {Side.BUY: None, Side.SELL: None}
@@ -62,6 +65,8 @@ class SignalEngine:
         self.drift.update(now, self._fair)
         self.fair_ts = now
         self.volatility.update(now, mid)
+        if self.fast_volatility is not None:
+            self.fast_volatility.update(now, mid)
         self.markouts.on_mid(now, mid)
 
     def _best_external(self, side: Side, px: int | None, qty: int, depth: tuple[tuple[int, int], ...]) -> int | None:
@@ -103,13 +108,17 @@ class SignalEngine:
             fair=self._fair + cfg.fair_flow_ticks * self.flow.value,
             mid=self._mid,
             fair_ts=self.fair_ts,
-            variance_per_s=self.volatility.variance_per_s,
+            variance_per_s=self._variance(),
             toxicity=SideToxicity(max(markout_tox.bid, danger_pull.bid), max(markout_tox.ask, danger_pull.ask)),
             guard=SideWidening(guard.bid + danger_widen.bid, guard.ask + danger_widen.ask),
             horizon_s=self._horizon(now),
             ext_bid=self._ext_bid,
             ext_ask=self._ext_ask,
         )
+
+    def _variance(self) -> float:
+        slow = self.volatility.variance_per_s
+        return slow if self.fast_volatility is None else max(slow, self.fast_volatility.variance_per_s)
 
     def _horizon(self, now: int) -> float:
         """Time we expect to need to trade out of inventory: horizon_fills fills at our

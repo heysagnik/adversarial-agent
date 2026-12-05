@@ -64,5 +64,33 @@ class DrawdownKillTest(unittest.TestCase):
         self.assertEqual(result.invariant_violations, ())
 
 
+
+class CircuitBreakerTest(unittest.TestCase):
+    def test_fast_loss_pauses_then_resumes_without_latching(self) -> None:
+        from adversarial_agent.core.config import RiskConfig
+        from adversarial_agent.risk.monitor import RiskMonitor
+
+        monitor = RiskMonitor(RiskConfig(pause_loss=100, pause_window_us=1_000, pause_cooldown_us=5_000))
+        monitor.update_staleness(False)
+        monitor.update_equity(1_000, now=0)
+        monitor.update_equity(950, now=500)
+        self.assertFalse(monitor.halted, "a loss within the threshold does not pause")
+        monitor.update_equity(850, now=900)
+        self.assertTrue(monitor.paused)
+        self.assertIsNone(monitor.kill_reason)
+        monitor.update_equity(850, now=5_899)
+        self.assertTrue(monitor.halted)
+        monitor.update_equity(850, now=5_900)
+        self.assertFalse(monitor.halted, "quoting resumes after the cooldown")
+
+    def test_old_peaks_leave_the_window(self) -> None:
+        from adversarial_agent.core.config import RiskConfig
+        from adversarial_agent.risk.monitor import RiskMonitor
+
+        monitor = RiskMonitor(RiskConfig(pause_loss=100, pause_window_us=1_000, pause_cooldown_us=5_000))
+        monitor.update_equity(1_000, now=0)
+        monitor.update_equity(850, now=2_000)
+        self.assertFalse(monitor.paused, "a slow decline over more than the window is not a fast loss")
+
 if __name__ == "__main__":
     unittest.main()

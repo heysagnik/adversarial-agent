@@ -22,7 +22,11 @@ class Strategy:
 def strategies(base: AgentConfig) -> list[Strategy]:
     no_filter = replace(base, strategy=replace(base.strategy, toxicity_enabled=False))
     # The baseline stays a plain fixed spread: none of the agent's placement logic.
-    fixed = replace(base, strategy=replace(base.strategy, improve_min_edge_ticks=None, requote_tolerance_ticks=0))
+    fixed = replace(
+        base,
+        strategy=replace(base.strategy, improve_min_edge_ticks=None, requote_tolerance_ticks=0),
+        risk=replace(base.risk, pause_loss=0),
+    )
     return [
         Strategy("fixed_spread", fixed, FixedSpreadQuoter),
         Strategy("as_no_filter", no_filter, AvellanedaStoikovQuoter),

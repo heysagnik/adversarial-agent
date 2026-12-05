@@ -80,7 +80,7 @@ class MarketMakerAgent:
         stale_after = self._config.risk.stale_after_us
         stale = self.market.is_stale(now, stale_after) or self.signals.is_stale(now, stale_after)
         self.monitor.update_staleness(stale)
-        self.monitor.update_equity(self.ledger.conservative_equity(self.market.best_bid, self.market.best_ask))
+        self.monitor.update_equity(self.ledger.conservative_equity(self.market.best_bid, self.market.best_ask), now)
 
     def _decide(self, now: int) -> list[Action]:
         top = self.market.top

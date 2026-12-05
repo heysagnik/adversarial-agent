@@ -58,7 +58,7 @@ Environment: CPython 3.12.9 in Docker, i5-12450H, report seeds 0–31, 30 s per 
 | heldout_realistic_adversaries | −1.5 ± 1.8 | −0.3 ± 0.5 | **−0.1 ± 0.5** |
 
 - Paired by seed, the filter is better on held-out news shocks (PnL +0.77 ± 0.64, drawdown −1.02 ± 0.56), never worse.
-- Latency p50 18 µs, p99 45 µs; build and run 44 s.
+- Latency p50 18 µs, p99 45 µs; fresh clone to report 57 s.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 

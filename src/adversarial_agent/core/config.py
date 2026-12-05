@@ -26,6 +26,9 @@ class RiskConfig:
     # 500 price units at a 0.01 tick is 50,000 tick-lots of cash.
     max_drawdown: int = 50_000
     stale_after_us: int = 500_000
+    pause_loss: int = 0
+    pause_window_us: int = 1_000_000
+    pause_cooldown_us: int = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,9 @@ class StrategyConfig:
     depth_levels: int = 1
     depth_decay: float = 0.5
     vol_halflife_s: float = 5.0
+    # Two-speed volatility: a second, fast estimate; the spread uses the larger of the two,
+    # so it widens the moment the market jumps. 0 disables.
+    fast_vol_halflife_s: float = 0.0
     initial_vol_ticks_per_sqrt_s: float = 1.0
     markout_horizon_us: int = 1_000_000
     markout_halflife_fills: float = 20.0

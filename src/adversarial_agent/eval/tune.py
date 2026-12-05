@@ -42,6 +42,11 @@ GRIDS = {
         "base_size": [3, 5, 8, 10],
         "size_skew": [0.0, 0.5, 1.0],
     },
+    "shocks": {
+        "fast_vol_halflife_s": [0.0, 0.3, 1.0],
+        "risk.pause_loss": [0, 50, 100, 200],
+        "risk.pause_cooldown_us": [500_000, 2_000_000],
+    },
     "agent": {
         "depth_levels": [1, 3, 5],
         "danger_widen_per_tick": [0.0, 0.5, 1.0],
@@ -69,14 +74,16 @@ def main(argv: list[str] | None = None) -> int:
     results = []
     for values in itertools.product(*grid.values()):
         params = dict(zip(grid, values))
-        cfg = replace(base, strategy=replace(base.strategy, **params))
+        risk = {k.removeprefix("risk."): v for k, v in params.items() if k.startswith("risk.")}
+        strat = {k: v for k, v in params.items() if not k.startswith("risk.")}
+        cfg = replace(base, strategy=replace(base.strategy, **strat), risk=replace(base.risk, **risk))
         strategy = Strategy("candidate", cfg, AvellanedaStoikovQuoter)
         score = objective(run_grid(tuning, [strategy], seeds))
         results.append((score, params))
         print(f"{score:10.1f}  {params}", flush=True)
     results.sort(key=lambda item: item[0], reverse=True)
     print("best:", results[0])
-    print("defaults:", {k: getattr(StrategyConfig(), k) for k in grid})
+    print("defaults:", {k: getattr(base.risk if k.startswith("risk.") else base.strategy, k.removeprefix("risk.")) for k in grid})
     return 0
 
 

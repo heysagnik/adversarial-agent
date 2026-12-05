@@ -13,7 +13,7 @@ make run
 Builds the pinned Docker image, runs the tests, then the evaluation (11 scenarios × 3
 strategies × 32 seeds × 30 s, in parallel processes). Writes `out/report.md` and
 `out/runs.json`; exits non-zero if a test fails or any run breaks an invariant. A no-cache
-build and full run takes 44 s.
+build and full run from a fresh clone takes 57 s.
 
 Without `make`:
 
@@ -132,7 +132,7 @@ up to 2.5× its drawdown. Decision latency in Docker: p50 18 µs, p99 45 µs.
 ## Tuning
 
 `python -m adversarial_agent.eval.tune --grid quoting|toxicity` grid-searches on tuning
-scenarios with seeds 1000+ only; the report uses seeds 0–7, and held-out scenarios are
+scenarios with seeds 1000+ only; the report uses seeds 0–31, and held-out scenarios are
 never tuned on. The objective is PnL minus half the max drawdown. Findings:
 
 - The trade-flow signal lowered PnL in every tuning scenario, so toxicity uses markouts only.
@@ -143,6 +143,10 @@ never tuned on. The objective is PnL minus half the max drawdown. Findings:
   −1.1 to −0.1, and lowered drawdown in every scenario. Joining the queue instead of
   improving the best price lost at every threshold: thin-edge fills still beat no fills.
 - Leaning the fair price on trade flow and inventory-aware size both lost; off by default.
+- `--grid shocks` tried two jump defences. A fast (1 s) volatility estimate helped
+  `adaptive_adversaries` (+0.21) but cost more in `regime_switching` (−0.55) and calm
+  markets. A loss circuit breaker (pause after a fast loss) never helped: by the time the
+  loss shows, the damage is done, and the pause misses the recovery. Both are off.
 - `--grid agent` tried book depth, a fast drift (danger) signal and an adaptive horizon.
   All lowered the objective, so all are off by default:
   - **Depth:** much worse. Deeper levels here are the liquidity provider's ladder around a
@@ -153,11 +157,30 @@ never tuned on. The objective is PnL minus half the max drawdown. Findings:
 
 ## Limitations
 
-- Calibration covers volatility, order flow and size; informed share, quote lag and depth
-  still use plausible defaults.
-- The tuning scenarios keep the omniscient sniper and zero bot latency as worst cases;
-  only one held-out scenario relaxes them.
+**Performance**
+
+- Profits are small and not positive everywhere. The agent loses in the held-out news
+  shocks (−2.6 ± 1.1) and roughly breaks even against the realistic adversaries.
+- The toxicity filter is proven better than no filter only in the news shocks; elsewhere
+  there is no shown difference.
 - Toxic fills look normal when they happen. Neither markouts nor the drift signal catches
-  them in time here, so the filter widens quotes but never pulls a side.
-- Decision latency is CPython wall-clock time; the report also gives it in reference-loop
-  units to compare machines, but a busy laptop can still vary by 2×.
+  them in time, so the filter widens quotes but never pulls a side. The sniper still takes
+  about a fifth of adversarial volume at about −2.5 ticks per lot. Jump defences (fast
+  volatility, a circuit breaker) cost more in normal markets than they save in shocks.
+
+**Model**
+
+- By default the agent prices from the top of the book with a constant horizon. Depth and
+  an adaptive horizon are implemented but lost on tuning data, so they are off.
+- One instrument, one agent. There is no cross-asset hedging or portfolio risk.
+- Parameters, including the 2-tick requote tolerance, are tuned to this simulator's tick
+  size and spreads; a different market would need retuning.
+
+**Simulation**
+
+- Calibration fits volatility, order flow and size; informed share, quote lag and depth
+  stay at plausible defaults.
+- The tuning scenarios keep the omniscient sniper and zero bot latency as worst cases; only
+  one held-out scenario relaxes them.
+- Decision latency is CPython wall-clock time; the report adds reference-loop units to
+  compare machines, but a busy laptop can still vary by 2×.
