@@ -1,9 +1,9 @@
 # Problem 3 – Adversarial Market-Making Agent
 
-**Candidate Name:** Sagnik Sahoo
-**Institution & Roll Identifier:** [VIT ,Bhopal | 23BCE11649]
-**GitHub Repository Link:** [[URL](https://github.com/heysagnik/adversarial-agent)]
-**Target Commit Hash:** 6e19b6b918fbd9bb6b2f13c6804480e519e221a3
+- **Candidate Name:** Sagnik Sahoo
+- **Institution & Roll Identifier:** VIT ,Bhopal | 23BCE11649
+- **GitHub Repository Link:** https://github.com/heysagnik/adversarial-agent
+- **Target Commit Hash:** 6e19b6b918fbd9bb6b2f13c6804480e519e221a3
 
 ## 1. Problem Definition
 
