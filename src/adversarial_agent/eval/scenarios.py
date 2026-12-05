@@ -13,6 +13,8 @@ class Scenario:
     held_out: bool = False
 
 
+MIXED = BotMix(noise_rate=5, informed_rate=2, momentum_rate=1, spoof_rate=0.5)
+
 CYCLE = RegimeConfig(
     regimes=(
         Regime("calm", vol_multiplier=0.5, noise_multiplier=1.0, informed_multiplier=0.5, mean_duration_s=8.0),
@@ -36,7 +38,7 @@ NEWS_SHOCKS = RegimeConfig(
 
 def scenarios(duration_s: float) -> list[Scenario]:
     base = SimConfig(duration_s=duration_s)
-    mixed = BotMix(noise_rate=5, informed_rate=2, momentum_rate=1, spoof_rate=0.5)
+    mixed = MIXED
     return [
         Scenario("noise", replace(base, bots=BotMix(noise_rate=5))),
         Scenario("informed", replace(base, bots=BotMix(noise_rate=2, informed_rate=4))),
@@ -63,4 +65,27 @@ def scenarios(duration_s: float) -> list[Scenario]:
             replace(base, bots=mixed, lp_lag_us=600_000, latency_min_us=5_000, latency_max_us=20_000),
             held_out=True,
         ),
+        Scenario(
+            # The deliberate worst cases relaxed: the sniper sees only the public book and a
+            # noisy value, and informed traders and the sniper react 5 ms late.
+            "heldout_realistic_adversaries",
+            replace(base, bots=BotMix(noise_rate=4, informed_rate=2, sniper_rate=3, adaptive_spoof_rate=2),
+                    regimes=CYCLE, sniper_realistic=True, bot_latency_us=5_000),
+            held_out=True,
+        ),
     ]
+
+
+def calibrated_scenario(fitted: dict[str, float], duration_s: float) -> Scenario:
+    """The mixed scenario refitted to real trades (see `eval/calibrate.py`): volatility,
+    order size and the total order rate come from the data; the mix of trader types and
+    everything a trade file cannot reveal stay at their defaults. Held out by definition."""
+    base = SimConfig(duration_s=duration_s)
+    mix = MIXED
+    takers = mix.noise_rate + mix.informed_rate + mix.momentum_rate
+    scale = fitted["order_rate_per_s"] / takers
+    bots = replace(mix, noise_rate=mix.noise_rate * scale, informed_rate=mix.informed_rate * scale,
+                   momentum_rate=mix.momentum_rate * scale)
+    sim = replace(base, bots=bots, fundamental_vol_ticks_per_sqrt_s=fitted["fundamental_vol_ticks_per_sqrt_s"],
+                  noise_max_qty=int(fitted["noise_max_qty"]))
+    return Scenario("heldout_calibrated", sim, held_out=True)

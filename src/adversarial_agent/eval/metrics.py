@@ -47,7 +47,7 @@ def run_metrics(result: SimResult, agent: MarketMakerAgent) -> RunMetrics:
         max_drawdown=max_drawdown(result.equity),
         mean_abs_inventory=statistics.fmean(abs(q) for q in inventory) if inventory else 0.0,
         sharpe=sharpe(result.equity),
-        markout_per_lot=agent.markouts.mean_per_lot,
+        markout_per_lot=agent.signals.markouts.mean_per_lot,
         fills=len(result.agent_executions),
         volume=sum(e.qty for e in result.agent_executions),
         violations=len(result.invariant_violations),
@@ -55,15 +55,23 @@ def run_metrics(result: SimResult, agent: MarketMakerAgent) -> RunMetrics:
     )
 
 
+def t_95(df: int) -> float:
+    """Two-sided 95% Student-t critical value, by the Cornish-Fisher expansion around the
+    normal quantile. Within 0.5% of exact for df >= 3 (2.365 exact at df 7, 2.357 here)."""
+    if df < 1:
+        return math.nan
+    z = Z_95
+    return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
+
+
 def mean_ci(values: list[float]) -> tuple[float, float]:
-    """Mean and 95% half-width under a normal approximation. With few seeds this
-    understates the interval slightly compared with a t-distribution."""
+    """Mean and 95% half-width of the mean, using the t-distribution for small samples."""
     if not values:
         return math.nan, math.nan
     mean = statistics.fmean(values)
     if len(values) < 2:
         return mean, math.nan
-    return mean, Z_95 * statistics.stdev(values) / math.sqrt(len(values))
+    return mean, t_95(len(values) - 1) * statistics.stdev(values) / math.sqrt(len(values))
 
 
 def percentile(values: list[int], pct: float) -> int:

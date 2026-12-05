@@ -237,7 +237,9 @@ class Simulator:
         self._impact.append(current + signed * self._cfg.impact_ticks_per_lot)
 
     def _book_update(self, top: Top) -> BookUpdate:
-        return BookUpdate(self._now, top.bid_px, top.bid_qty, top.ask_px, top.ask_qty)
+        levels = self._cfg.book_depth_levels
+        return BookUpdate(self._now, top.bid_px, top.bid_qty, top.ask_px, top.ask_qty,
+                          self.exchange.depth(Side.BUY, levels), self.exchange.depth(Side.SELL, levels))
 
     def _check_invariants(self) -> None:
         """Checked against the exchange's own records, not the agent's beliefs."""

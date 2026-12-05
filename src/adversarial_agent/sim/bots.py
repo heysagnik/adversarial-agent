@@ -137,9 +137,10 @@ class InformedTrader(_TakerBot):
         super().__init__("informed", cfg.bots.informed_rate)
         self._edge = cfg.informed_edge_ticks
         self._max_qty = cfg.informed_max_qty
+        self._latency_us = cfg.bot_latency_us
 
     def wake(self, now: int, venue: Venue) -> int:
-        value = venue.fundamental_at(now)
+        value = venue.fundamental_at(now - self._latency_us)
         ask_px, ask_qty = venue.best(Side.SELL)
         bid_px, bid_qty = venue.best(Side.BUY)
         if ask_px is not None and value - ask_px >= self._edge:
@@ -199,9 +200,11 @@ class Spoofer(_TakerBot):
 
 
 class Sniper(_TakerBot):
-    """Targets the agent specifically: sees its resting orders and the true value, and
-    hits any agent quote that is stale by at least the edge with an immediate-or-cancel
-    order at that quote's price, so it cannot trade through to anyone else."""
+    """Hits stale quotes with immediate-or-cancel orders at the quote's price.
+
+    Omniscient (the default worst case): sees the agent's own resting orders and the true
+    value, so it targets only the agent. Realistic: sees only the public best bid and ask,
+    whoever's they are, and a delayed, noisy estimate of the value."""
 
     def __init__(self, cfg: SimConfig, target: str) -> None:
         super().__init__("sniper", cfg.bots.sniper_rate)
@@ -209,8 +212,15 @@ class Sniper(_TakerBot):
         self._target = target
 
     def wake(self, now: int, venue: Venue) -> int:
-        value = venue.fundamental_at(now)
-        for side, px, qty in venue.orders_of(self._target):
+        cfg = self._cfg
+        value = venue.fundamental_at(now - cfg.bot_latency_us)
+        if cfg.sniper_realistic:
+            value += venue.rng.gauss(0.0, cfg.sniper_noise_ticks)
+            targets = [(side, *venue.best(side)) for side in (Side.BUY, Side.SELL)]
+            targets = [(side, px, qty) for side, px, qty in targets if px is not None]
+        else:
+            targets = venue.orders_of(self._target)
+        for side, px, qty in targets:
             stale_by = (px - value) if side is Side.BUY else (value - px)
             if stale_by >= self._cfg.sniper_edge_ticks:
                 venue.bot_ioc(self._owner, self._next_id, side.opposite, px, min(qty, self._cfg.sniper_max_qty))

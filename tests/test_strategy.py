@@ -6,7 +6,7 @@ import unittest
 from adversarial_agent.core.config import StrategyConfig
 from adversarial_agent.core.types import Side
 from adversarial_agent.strategy.quoter import AvellanedaStoikovQuoter, QuoteInputs
-from adversarial_agent.strategy.toxicity import NO_TOXICITY, NO_WIDENING, SideToxicity, SideWidening, fill_guard, side_toxicity
+from adversarial_agent.strategy.toxicity import NO_TOXICITY, NO_WIDENING, SideToxicity, SideWidening, danger, fill_guard, side_toxicity
 
 
 def inputs(**overrides) -> QuoteInputs:
@@ -67,6 +67,26 @@ class StrategyTest(unittest.TestCase):
         tox = side_toxicity({Side.BUY: -2.0, Side.SELL: 0.0}, flow_imbalance=-1.0, cfg=self.cfg)
         self.assertTrue(math.isclose(tox.bid, 1.0))
         self.assertEqual(tox.ask, 0.0)
+    def test_danger_steps_back_the_side_the_price_runs_into(self) -> None:
+        cfg = StrategyConfig(danger_widen_per_tick=1.0, danger_pull_ticks=3.0)
+        widen, pull = danger(2.0, cfg)
+        self.assertEqual(widen, SideWidening(bid=0.0, ask=2.0))
+        self.assertEqual(pull, NO_TOXICITY)
+        widen, pull = danger(-3.0, cfg)
+        self.assertEqual(widen.bid, 3.0)
+        self.assertEqual(pull, SideToxicity(bid=1.0, ask=0.0))
+        self.assertEqual(danger(5.0, StrategyConfig()), (NO_WIDENING, NO_TOXICITY))
+
+    def test_longer_horizon_skews_inventory_harder(self) -> None:
+        short = self.quoter.quote(inputs(position=20, horizon_s=0.5))
+        long = self.quoter.quote(inputs(position=20, horizon_s=10.0))
+        self.assertLess(long.ask.px, short.ask.px)
+
+    def test_size_skew_sells_more_when_long(self) -> None:
+        quoter = AvellanedaStoikovQuoter(StrategyConfig(size_skew=1.0, size_skew_scale_lots=50, base_size=6))
+        pair = quoter.quote(inputs(position=25))
+        self.assertLess(pair.bid.qty, pair.ask.qty)
+
 
 if __name__ == "__main__":
     unittest.main()

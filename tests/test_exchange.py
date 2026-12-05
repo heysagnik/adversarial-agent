@@ -47,5 +47,12 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual(self.ex.best(Side.BUY), (100, 2))
 
 
+    def test_depth_lists_best_levels_first(self) -> None:
+        ex = self.ex
+        for oid, (side, px, qty) in enumerate([(Side.BUY, 99, 5), (Side.BUY, 98, 7), (Side.BUY, 99, 2), (Side.SELL, 101, 4), (Side.SELL, 103, 1)], 1):
+            ex.submit_limit("bot", oid, side, px, qty, post_only=True)
+        self.assertEqual(ex.depth(Side.BUY, 5), ((99, 7), (98, 7)))
+        self.assertEqual(ex.depth(Side.SELL, 1), ((101, 4),))
+
 if __name__ == "__main__":
     unittest.main()

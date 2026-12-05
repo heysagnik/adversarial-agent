@@ -5,7 +5,8 @@ import unittest
 from adversarial_agent.core.config import US_PER_S
 from adversarial_agent.core.events import BookUpdate, Fill, Trade
 from adversarial_agent.core.types import Side
-from adversarial_agent.signals.fair import external_top, fair_price
+from adversarial_agent.signals.drift import Drift, RateEstimator
+from adversarial_agent.signals.fair import depth_fair, external_top, fair_price
 from adversarial_agent.signals.flow import FlowImbalance
 from adversarial_agent.signals.markouts import MarkoutTracker
 from adversarial_agent.signals.volatility import EwmaVolatility
@@ -43,6 +44,34 @@ class SignalTest(unittest.TestCase):
         flow.on_trade(Trade(0, 100, 3, Side.SELL))
         flow.on_trade(Trade(0, 100, 1, Side.BUY))
         self.assertEqual(flow.value, -0.5)
+    def test_depth_fair_matches_microprice_at_one_level_and_leans_to_thin_depth(self) -> None:
+        update = BookUpdate(0, 100, 10, 102, 10, ((100, 10), (99, 50)), ((102, 10), (103, 5)))
+        no_own = lambda side, px: 0
+        top_only, _ = depth_fair(update, no_own, 1, 0.5, 1.0)
+        self.assertEqual(top_only, fair_price(update, 1.0))
+        deep, mid = depth_fair(update, no_own, 2, 0.5, 1.0)
+        self.assertEqual(mid, 101)
+        self.assertGreater(deep, top_only, "thin ask depth behind the touch should lean the fair price up")
+
+    def test_depth_fair_skips_levels_that_are_only_ours(self) -> None:
+        update = BookUpdate(0, 100, 4, 102, 10, ((100, 4), (99, 20)), ((102, 10),))
+        ours = lambda side, px: 4 if (side, px) == (Side.BUY, 100) else 0
+        _, mid = depth_fair(update, ours, 2, 0.5, 1.0)
+        self.assertEqual(mid, (99 + 102) / 2)
+
+    def test_drift_follows_moves_and_decays(self) -> None:
+        drift = Drift(halflife_s=0.1)
+        drift.update(0, 100.0)
+        drift.update(10_000, 103.0)
+        self.assertGreater(drift.value_at(10_000), 2.5)
+        self.assertAlmostEqual(drift.value_at(110_000), drift.value_at(10_000) / 2)
+
+    def test_rate_estimator_measures_events_per_second(self) -> None:
+        rate = RateEstimator(halflife_s=5.0)
+        for i in range(1, 201):
+            rate.add(i * US_PER_S // 4)
+        self.assertAlmostEqual(rate.rate_per_s(200 * US_PER_S // 4), 4.0, delta=0.4)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,7 +35,19 @@ class StrategyConfig:
     fill_intensity_k: float = 1.0
     min_half_spread_ticks: int = 1
     base_size: int = 5
+    # Inventory-aware size: the side that would grow the position shrinks, and the side that
+    # reduces it grows, by size_skew times position / size_skew_scale_lots. 0 disables.
+    size_skew: float = 0.0
+    size_skew_scale_lots: int = 50
     fair_imbalance_weight: float = 1.0
+    # Book levels used for the imbalance in the fair price (1 = top only, the microprice),
+    # each deeper level weighted by depth_decay more than the one before.
+    # Trade-informed fair price: shift by this many ticks times the recent signed trade
+    # flow in [-1, 1] (Kyle's lambda). Aggressive trades are the freshest information in
+    # a book quoted around stale values. 0 disables.
+    fair_flow_ticks: float = 0.0
+    depth_levels: int = 1
+    depth_decay: float = 0.5
     vol_halflife_s: float = 5.0
     initial_vol_ticks_per_sqrt_s: float = 1.0
     markout_horizon_us: int = 1_000_000
@@ -51,6 +63,26 @@ class StrategyConfig:
     toxicity_widen_factor: float = 2.0
     fill_guard_ticks: float = 0.0
     fill_guard_halflife_s: float = 0.3
+    # Danger: fast drift of the fair price. A rising price endangers our ask, a falling one
+    # our bid. The endangered side widens by danger_widen_per_tick per tick of drift and is
+    # pulled once drift reaches danger_pull_ticks. 0 disables each part.
+    danger_halflife_s: float = 0.1
+    danger_widen_per_tick: float = 0.0
+    danger_pull_ticks: float = 0.0
+    # Adaptive horizon: T = time expected for this many fills at the measured fill rate,
+    # clamped to [horizon_min_s, horizon_max_s]. 0 keeps the constant horizon_s.
+    horizon_fills: float = 0.0
+    horizon_min_s: float = 0.2
+    horizon_max_s: float = 10.0
+    fill_rate_halflife_s: float = 10.0
+    # Placement. Improving the best external price wins flow from the queue, but only pays
+    # when the edge against fair value is large: below improve_min_edge_ticks the quote
+    # joins the existing best price instead. None never restricts improving.
+    improve_min_edge_ticks: float | None = None
+    # A resting order up to this many ticks less aggressive than wanted is kept, so it
+    # keeps its queue place. One more aggressive than wanted is always replaced.
+    # Chosen by `tune --grid placement`: the objective peaks at 2 (51, 61, 76, 65, 56 for 0-4).
+    requote_tolerance_ticks: int = 2
     fixed_half_spread_ticks: int = 2
 
 
@@ -119,6 +151,7 @@ class SimConfig:
     lp_qty_jitter: int = 5
     # Permanent impact: each aggressive lot moves the true value this far in its direction.
     impact_ticks_per_lot: float = 0.05
+    book_depth_levels: int = 5
     competitor: bool = True
     competitor_refresh_us: int = 20_000
     competitor_lag_us: int = 100_000
@@ -139,6 +172,13 @@ class SimConfig:
     adaptive_spoof_epsilon: float = 0.1
     sniper_edge_ticks: int = 1
     sniper_max_qty: int = 10
+    # Realistic sniper: sees only the public book, not whose orders are whose, and
+    # estimates the value with delay and noise. Off = the omniscient worst case.
+    sniper_realistic: bool = False
+    sniper_noise_ticks: float = 1.0
+    # Reaction latency of the informed trader and the sniper: they act on the value as it
+    # was this long ago. 0 = instantaneous, the worst case for the agent.
+    bot_latency_us: int = 0
     outage_start_s: float | None = None
     outage_end_s: float | None = None
     flatten_penalty_ticks: int = 10

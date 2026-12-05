@@ -7,13 +7,16 @@ from adversarial_agent.core.types import RequestKind, Side
 
 @dataclass(frozen=True, slots=True)
 class BookUpdate:
-    """Top of book. An empty side has px None and qty 0."""
+    """Top of book, plus optional depth: (price, qty) levels from the best outward,
+    the first matching the top. An empty side has px None and qty 0."""
 
     ts: int
     bid_px: int | None
     bid_qty: int
     ask_px: int | None
     ask_qty: int
+    bid_depth: tuple[tuple[int, int], ...] = ()
+    ask_depth: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

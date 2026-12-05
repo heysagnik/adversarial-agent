@@ -2,7 +2,7 @@
 
 **Candidate Name:** Sagnik Sahoo
 **Institution & Roll Identifier:** [VIT ,Bhopal | 23BCE11649]
-**GitHub Repository Link:** [URL]
+**GitHub Repository Link:** [[URL](https://github.com/heysagnik/adversarial-agent)]
 **Target Commit Hash:** [SHA]
 
 ## 1. Problem Definition
@@ -11,13 +11,14 @@ A market maker earns the spread by quoting both sides, but every fill is a count
 
 ## 2. Solution Approach
 
-1. `make run` builds a pinned container, runs 56 tests, then evaluates 3 strategies × 10 scenarios × 8 seeds into `out/report.md`.
-2. Each event passes through **book → signals → quoter → risk gate**; only the gate emits orders.
+1. `make run` builds a pinned container, runs 73 tests, then evaluates 3 strategies × 11 scenarios × 32 seeds in parallel into `out/report.md`.
+2. Each event runs five stages: **state → signals → safety → decision → execution**; only the risk gate emits orders.
+3. `eval.calibrate` fits the market to real trades.
 
 | Decision | Rationale |
 |---|---|
-| Python standard library only | Nothing to pin beyond the base image digest |
 | Markout-only toxicity | Trade-flow signal lowered PnL in every tuning scenario |
+| Python stdlib only; keep queue place (2-tick tolerance) | Nothing to pin; churn cut by two thirds, the largest gain |
 
 ## 3. User Interface
 
@@ -26,11 +27,11 @@ A live terminal stream shows regime, quotes, inventory, PnL and fills. An offlin
 ## 4. System Architecture & Technical Approach
 
 - **Quoting:** Avellaneda-Stoikov. Reservation price r = s − qγσ²T; half-spread γσ²T/2 + ln(1+γ/k)/γ, floored at fee plus one tick.
-- **Fair price:** microprice from external liquidity only; our own orders are excluded.
+- **Fair price:** microprice from external liquidity only, optionally over several levels.
 - **Volatility:** time-decayed realised variance.
 - **Toxicity:** per-side EWMA of markouts (mid move 1 s after our fills) widens and shrinks a side; in practice it never reaches the pull threshold.
 - **Exchange:** price-time priority; a bisect-sorted price list (O(log n) insert) over a FIFO deque per level (O(1) queue). Latency channels are FIFO with 1–10 ms jitter.
-- **Market:** liquidity provider, competing market maker, noise, informed, momentum, spoofer, sniper and a learning spoofer; regimes, news jumps, price impact.
+- **Market:** liquidity provider, competing market maker, noise, informed, momentum, spoofer, sniper (omniscient or public-book with latency) and a learning spoofer; regimes, news jumps, price impact.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
@@ -47,29 +48,26 @@ Tests cover fuzzed event sequences (duplicates, overfills, reordering), feed out
 
 ## 6. Empirical Benchmarks
 
-Environment: CPython 3.12.9, Docker on Windows 11 (linuxkit x86_64), report seeds 0–7, 30 s per run, tuning on separate seeds 1000+. PnL in price units, ± 95% CI.
+Environment: CPython 3.12.9 in Docker, i5-12450H, report seeds 0–31, 30 s per run, tuning on seeds 1000+. PnL in price units, ± 95% Student-t.
 
 | Scenario | Fixed spread | AS, no filter | AS + filter |
 |---|---|---|---|
-| mixed | 0.5 ± 0.3 | 1.3 ± 0.3 | **1.5 ± 0.2** |
-| adaptive_adversaries | −2.5 ± 2.2 | −0.8 ± 0.8 | **−0.2 ± 0.6** |
-| heldout_high_vol | −0.5 ± 2.1 | −0.5 ± 0.7 | **−0.2 ± 0.7** |
-| heldout_news_shocks | 1.5 ± 6.8 | −3.2 ± 2.7 | −1.1 ± 1.9 |
-| heldout_slow_feed | 0.6 ± 0.4 | **1.7 ± 0.4** | 1.6 ± 0.2 |
+| mixed | 0.4 ± 0.4 | 1.6 ± 0.2 | 1.6 ± 0.2 |
+| adaptive_adversaries | 0.1 ± 1.0 | 0.1 ± 0.5 | **0.3 ± 0.4** |
+| heldout_news_shocks | −5.1 ± 4.0 | −3.4 ± 1.4 | **−2.6 ± 1.1** |
+| heldout_realistic_adversaries | −1.5 ± 1.8 | −0.3 ± 0.5 | **−0.1 ± 0.5** |
 
-- Against adversaries the filter loses less, with lower drawdowns; intervals overlap.
-- Fixed spread's news-shock mean carries 9× the inventory.
-- Latency per event: p50 14 µs, p99 42 µs. Clone to report: 34 s.
+- Paired by seed, the filter is better on held-out news shocks (PnL +0.77 ± 0.64, drawdown −1.02 ± 0.56), never worse.
+- Latency p50 18 µs, p99 45 µs; build and run 44 s.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
-- **Simulated market instead of historical replay.** Recorded data cannot react to our quotes, so it cannot test adversaries that adapt to us. Cost: parameters are plausible, not calibrated to a real instrument.
-- **Python instead of Rust or C++.** Readable, dependency-free, fast to iterate. Cost: 14 µs per decision is ample here but far slower than a colocated production system.
+- **Simulated market instead of historical replay.** Recorded data cannot react to our quotes or test adaptive adversaries. Cost: calibration fits flow and volatility only.
+- **Python instead of Rust or C++.** Readable, dependency-free, fast to iterate. Cost: 18 µs per decision is ample here but far slower than a colocated production system.
 - **Worst-case exposure in the risk gate.** Orders awaiting cancellation still count toward the limit, so late acknowledgements never cause a breach. Cost: less size is quoted while cancels are in flight.
 
-At 10× scale, the single-threaded Python event loop is the bottleneck. Remediation:
+At 10× scale, the single-threaded per-run event loop is the bottleneck; runs already use a process pool. Remediation:
 
-- Run independent seeds and scenarios in a process pool.
 - Move the matching engine to a compiled core behind the same interface.
 - Shard instruments, one agent per shard, behind a shared risk aggregator.
 

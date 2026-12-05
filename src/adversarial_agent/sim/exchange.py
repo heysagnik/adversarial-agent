@@ -70,6 +70,17 @@ class Exchange:
         px = prices[-1] if side is Side.BUY else prices[0]
         return px, sum(o.remaining for o in self._levels[side][px])
 
+    def depth(self, side: Side, levels: int) -> tuple[tuple[int, int], ...]:
+        """(price, qty) for the best `levels` prices of a side, best first."""
+        prices = self._prices[side]
+        best_first = reversed(prices) if side is Side.BUY else iter(prices)
+        out = []
+        for px in best_first:
+            if len(out) == levels:
+                break
+            out.append((px, sum(o.remaining for o in self._levels[side][px])))
+        return tuple(out)
+
     def top(self) -> Top:
         bid_px, bid_qty = self.best(Side.BUY)
         ask_px, ask_qty = self.best(Side.SELL)

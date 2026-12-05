@@ -48,6 +48,25 @@ def fill_guard(last_fill_ts: dict[Side, int | None], now: int, cfg: StrategyConf
     return SideWidening(extra(Side.BUY), extra(Side.SELL))
 
 
+def danger(drift_ticks: float, cfg: StrategyConfig) -> tuple[SideWidening, SideToxicity]:
+    """Widening and a pull flag for the side a fast price move is running into.
+
+    Toxic fills look normal when they happen, so averaged markouts react too late. A
+    sniper or informed trader hits the quote the price is moving through, so the side in
+    the path of the drift is stepped back at once. The pull flag reuses SideToxicity with
+    1.0 meaning pull."""
+    if cfg.danger_widen_per_tick <= 0 and cfg.danger_pull_ticks <= 0:
+        return NO_WIDENING, NO_TOXICITY
+    up, down = max(0.0, drift_ticks), max(0.0, -drift_ticks)
+    widen = SideWidening(bid=cfg.danger_widen_per_tick * down, ask=cfg.danger_widen_per_tick * up)
+    pull_at = cfg.danger_pull_ticks
+    pull = SideToxicity(
+        bid=1.0 if pull_at > 0 and down >= pull_at else 0.0,
+        ask=1.0 if pull_at > 0 and up >= pull_at else 0.0,
+    )
+    return widen, pull
+
+
 def side_toxicity(markout_ewma: dict[Side, float], flow_imbalance: float, cfg: StrategyConfig) -> SideToxicity:
     """Our bid is toxic when recent buy fills lost money and sellers are aggressing;
     the ask mirrors that. Each component is clipped to [0, 1] before weighting."""

@@ -29,6 +29,7 @@ class QuoteInputs:
     best_ask: int
     fee_floor_ticks: int
     guard: SideWidening = NO_WIDENING
+    horizon_s: float | None = None
 
 
 class Quoter(Protocol):
@@ -52,7 +53,8 @@ class AvellanedaStoikovQuoter:
     def quote(self, x: QuoteInputs) -> QuotePair:
         cfg = self._cfg
         gamma = cfg.risk_aversion
-        risk_term = gamma * x.variance_per_s * cfg.horizon_s
+        horizon = cfg.horizon_s if x.horizon_s is None else x.horizon_s
+        risk_term = gamma * x.variance_per_s * horizon
         reservation = x.fair - x.position * risk_term
         half = risk_term / 2 + math.log(1 + gamma / cfg.fill_intensity_k) / gamma
         half = max(half, cfg.min_half_spread_ticks + x.fee_floor_ticks)
@@ -61,6 +63,7 @@ class AvellanedaStoikovQuoter:
         guard = x.guard if cfg.toxicity_enabled else NO_WIDENING
         bid_half, bid_qty = self._adjust(half, toxicity.bid)
         ask_half, ask_qty = self._adjust(half, toxicity.ask)
+        bid_qty, ask_qty = self._skew_size(bid_qty, ask_qty, x.position)
         bid_half += guard.bid
         ask_half += guard.ask
         bid_px, ask_px = _place_inside_book(math.floor(reservation - bid_half), math.ceil(reservation + ask_half), x)
@@ -68,6 +71,15 @@ class AvellanedaStoikovQuoter:
             Quote(bid_px, bid_qty) if bid_qty > 0 else None,
             Quote(ask_px, ask_qty) if ask_qty > 0 else None,
         )
+
+    def _skew_size(self, bid_qty: int, ask_qty: int, position: int) -> tuple[int, int]:
+        """Long: buy less, sell more. A pulled side (qty 0) stays pulled."""
+        cfg = self._cfg
+        if cfg.size_skew <= 0:
+            return bid_qty, ask_qty
+        lean = max(-1.0, min(1.0, position / cfg.size_skew_scale_lots)) * cfg.size_skew
+        scale = lambda qty, factor: 0 if qty == 0 else max(1, round(qty * factor))
+        return scale(bid_qty, 1 - lean), scale(ask_qty, 1 + lean)
 
     def _adjust(self, half: float, toxicity: float) -> tuple[float, int]:
         """Widens and shrinks a side in proportion to its toxicity; pulls it past the threshold."""

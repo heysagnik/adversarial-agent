@@ -30,6 +30,24 @@ GRIDS = {
         "toxicity_flow_weight": [0.0, 0.4],
         "markout_horizon_us": [300_000, 1_000_000],
     },
+    "placement": {
+        "improve_min_edge_ticks": [None, 1.0, 1.5, 2.0, 3.0],
+        "requote_tolerance_ticks": [0, 1, 2, 3, 4, 6],
+    },
+    "fair": {
+        "fair_flow_ticks": [0.0, 0.5, 1.0, 2.0, 3.0],
+        "flow_halflife_s": [0.5, 2.0],
+    },
+    "size": {
+        "base_size": [3, 5, 8, 10],
+        "size_skew": [0.0, 0.5, 1.0],
+    },
+    "agent": {
+        "depth_levels": [1, 3, 5],
+        "danger_widen_per_tick": [0.0, 0.5, 1.0],
+        "danger_pull_ticks": [0.0, 2.0, 4.0],
+        "horizon_fills": [0.0, 5.0, 20.0],
+    },
 }
 
 
@@ -52,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     for values in itertools.product(*grid.values()):
         params = dict(zip(grid, values))
         cfg = replace(base, strategy=replace(base.strategy, **params))
-        strategy = Strategy("candidate", cfg, lambda c: AvellanedaStoikovQuoter(c.strategy))
+        strategy = Strategy("candidate", cfg, AvellanedaStoikovQuoter)
         score = objective(run_grid(tuning, [strategy], seeds))
         results.append((score, params))
         print(f"{score:10.1f}  {params}", flush=True)
