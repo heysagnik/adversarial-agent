@@ -1,12 +1,12 @@
 import unittest
 
-from mm.book.market import MarketView
-from mm.book.own_orders import OwnOrders
-from mm.core.actions import Cancel, PlaceLimit
-from mm.core.config import RiskConfig
-from mm.core.events import BookUpdate
-from mm.core.types import Side
-from mm.risk.gate import RiskGate
+from adversarial_agent.book.market import MarketView
+from adversarial_agent.book.own_orders import OwnOrders
+from adversarial_agent.core.actions import Cancel, PlaceLimit
+from adversarial_agent.core.config import RiskConfig
+from adversarial_agent.core.events import BookUpdate
+from adversarial_agent.core.types import Side
+from adversarial_agent.risk.gate import RiskGate
 
 
 class RiskGateTest(unittest.TestCase):

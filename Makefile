@@ -1,6 +1,6 @@
-IMAGE := adversarial-mm:local
+IMAGE := adversarial-agent:local
 
-.PHONY: run test eval
+.PHONY: run test eval watch replay
 
 run:
 	docker build -t $(IMAGE) .
@@ -10,4 +10,10 @@ test:
 	PYTHONPATH=src python -m unittest discover -s tests -t .
 
 eval:
-	PYTHONPATH=src python -m mm --out out
+	PYTHONPATH=src python -m adversarial_agent --out out
+
+watch:
+	PYTHONPATH=src python -m adversarial_agent.view.watch --scenario adaptive_adversaries
+
+replay:
+	PYTHONPATH=src python -m adversarial_agent.view.replay --scenario regime_switching --out out/replay.html

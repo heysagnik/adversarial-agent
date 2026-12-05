@@ -3,8 +3,8 @@
 import unittest
 from dataclasses import replace
 
-from mm.core.actions import PlaceLimit
-from mm.core.config import US_PER_S, AgentConfig, BotMix, RiskConfig, SimConfig
+from adversarial_agent.core.actions import PlaceLimit
+from adversarial_agent.core.config import US_PER_S, AgentConfig, BotMix, RiskConfig, SimConfig
 from tests.helpers import MIXED, LogEntry, run_sim
 
 OUTAGE_START_S = 5.0

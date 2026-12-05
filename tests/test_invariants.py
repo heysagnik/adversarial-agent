@@ -3,11 +3,11 @@
 import random
 import unittest
 
-from mm.book.ledger import Ledger
-from mm.core.actions import PlaceLimit
-from mm.core.config import BotMix, SimConfig
-from mm.core.events import Ack, BookUpdate, Fill, Reject, Timer, Trade
-from mm.core.types import RequestKind, Side
+from adversarial_agent.book.ledger import Ledger
+from adversarial_agent.core.actions import PlaceLimit
+from adversarial_agent.core.config import BotMix, SimConfig
+from adversarial_agent.core.events import Ack, BookUpdate, Fill, Reject, Timer, Trade
+from adversarial_agent.core.types import RequestKind, Side
 from tests.helpers import MIXED, ManualClock, make_agent, run_sim, tight_config
 
 LIMIT = 10

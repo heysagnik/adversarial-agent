@@ -40,7 +40,7 @@ Yubi Engineering Campus Challenge, Problem 3: an automated market-making agent t
 
 ```
 README.md  SUBMISSION.md  Dockerfile  Makefile  agent.md
-src/mm/
+src/adversarial_agent/
   core/      events, actions, config
   book/      order book, own orders, ledger
   signals/   fair price, volatility, markouts, flow imbalance

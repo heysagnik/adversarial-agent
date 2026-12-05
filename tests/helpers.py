@@ -1,12 +1,12 @@
 from dataclasses import dataclass, replace
 
-from mm.agent import MarketMakerAgent
-from mm.book.own_orders import OrderState
-from mm.core.actions import Action
-from mm.core.config import AgentConfig, BotMix, RiskConfig, SimConfig
-from mm.core.events import Event
-from mm.sim.simulator import SimResult, Simulator
-from mm.strategy.quoter import AvellanedaStoikovQuoter
+from adversarial_agent.agent import MarketMakerAgent
+from adversarial_agent.book.own_orders import OrderState
+from adversarial_agent.core.actions import Action
+from adversarial_agent.core.config import AgentConfig, BotMix, RiskConfig, SimConfig
+from adversarial_agent.core.events import Event
+from adversarial_agent.sim.simulator import SimResult, Simulator
+from adversarial_agent.strategy.quoter import AvellanedaStoikovQuoter
 
 MIXED = BotMix(noise_rate=5, informed_rate=2, momentum_rate=1, spoof_rate=0.5)
 

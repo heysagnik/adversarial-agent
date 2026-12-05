@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="pill">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<title>Market-maker replay: one simulated run, tick by tick</title>
+<meta name="description" content="Play back a simulated trading session and see where the market-making agent quoted, what it bought and sold, and how inventory and PnL moved.">
+<meta name="theme-color" content="#0a0d14">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet">
+<!-- Deal (design-taste-frontend): kind software (fintech tool); palette blue-black-cornflower,
+     a near-black trading-terminal ground with one blue action, so the coloured lines are the data;
+     type geist (Geist + Geist Mono); radius sharp; buttons pill; nav plain, wordmark.
+     Chart series use validated dark-band steps (#338ced, #e76624, #00a888), not the lighter accent. -->
+<style>
+  :root {
+    --p-bg: #0a0d14; --p-surface: #131824; --p-ink: #e9edf3; --p-muted: #8891a1;
+    --p-accent: #5ab9fc; --p-accent-ink: #0a0d14; --p-action: #5ab9fc; --p-action-ink: #0a0d14;
+    --font-display: "Geist", system-ui, sans-serif;
+    --font-text: "Geist", system-ui, sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --display-weight: 500;
+    --display-tracking: -0.035em;
+
+    --bg: var(--p-bg); --ink: var(--p-ink); --muted: var(--p-muted);
+    --action: var(--p-action); --action-ink: var(--p-action-ink);
+    --surface-1: var(--p-surface);
+    --line: color-mix(in oklab, var(--ink) 13%, transparent);
+    --line-strong: color-mix(in oklab, var(--ink) 24%, transparent);
+    --r-lg: 8px; --r-md: 6px; --r-sm: 4px; --r-btn: 999px; --btn-h: 44px;
+    --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+    --gut: 80px; --nav: 72px;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+    --text-primary: var(--ink); --text-secondary: var(--muted);
+    --grid: color-mix(in oklab, var(--ink) 8%, transparent);
+    --value: #00a888; --bid: #338ced; --ask: #e76624;
+    --band: color-mix(in oklab, var(--ink) 11%, transparent); --cursor: var(--ink);
+    --regime-a: color-mix(in oklab, var(--ink) 2.5%, transparent);
+    --regime-b: color-mix(in oklab, var(--ink) 7%, transparent);
+  }
+  @media (max-width: 639px) { :root { --gut: 24px; --nav: 56px; } }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 400 16px/1.6 var(--font-text);
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: calc(1280px + 2 * var(--gut)); margin: 0 auto; padding: 0 var(--gut); }
+
+  .skip-link { position: absolute; left: var(--gut); top: -100px; z-index: 20; background: var(--action);
+               color: var(--action-ink); padding: var(--s-2) var(--s-4); border-radius: var(--r-sm); font-weight: 500; }
+  .skip-link:focus-visible { top: var(--s-3); }
+  header.nav { position: fixed; inset: 0 0 auto; height: var(--nav); background: var(--bg);
+               border-bottom: 1px solid var(--line); z-index: 10; }
+  header.nav .wrap { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); }
+  .wordmark { font: var(--display-weight) 20px/1 var(--font-display); letter-spacing: -0.02em; color: var(--ink); }
+  .nav-meta { font: 500 13px/1 var(--font-mono); color: var(--muted); white-space: nowrap; }
+
+  main { padding: calc(var(--nav) + var(--s-7)) 0 var(--s-8); }
+  .head { display: grid; gap: var(--s-3); margin-bottom: var(--s-6); max-width: 62ch; }
+  h1 { margin: 0; font: var(--display-weight) clamp(28px, 2.2vw + 14px, 40px)/1.1 var(--font-display);
+       letter-spacing: var(--display-tracking); text-wrap: balance; }
+  h1 .muted { color: var(--muted); }
+  .lead { margin: 0; color: var(--ink); font-size: 16px; line-height: 1.6; }
+  .fact { margin: 0; color: var(--ink); font: 500 13px/1.5 var(--font-mono); }
+
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: var(--line);
+           border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; margin-bottom: var(--s-5); }
+  .stat { background: var(--bg); padding: var(--s-4) var(--s-5); display: grid; gap: var(--s-1); }
+  .stat dt { color: var(--muted); font: 500 13px/1.4 var(--font-text); }
+  .stat dd { margin: 0; font: 500 28px/1.15 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+  .controls { display: flex; gap: var(--s-3); align-items: center; margin-bottom: var(--s-4); flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+         height: var(--btn-h); min-width: 104px; padding: 0 var(--s-5); border-radius: var(--r-btn);
+         border: 1px solid transparent; font: 500 16px/1 var(--font-text); cursor: pointer; white-space: nowrap;
+         transition: background-color 150ms ease, transform 160ms var(--ease-out); }
+  .btn--primary { background: var(--action); color: var(--action-ink); }
+  .btn--primary::after { content: ""; width: 12px; height: 12px; margin-right: -2px; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 2.5 8 6l-3.5 3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform 160ms var(--ease-out); }
+  .btn--secondary { background: color-mix(in oklab, var(--ink) 8%, var(--bg)); color: var(--ink); }
+  @media (hover: hover) and (pointer: fine) {
+    .btn--primary:hover { background: color-mix(in oklab, var(--action) 86%, var(--ink)); }
+    .btn--primary:hover::after { transform: translateX(3px); }
+    .btn--secondary:hover { background: color-mix(in oklab, var(--ink) 14%, var(--bg)); }
+  }
+  .btn:active { transform: scale(0.97); }
+  .speed { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--muted); font: 500 13px/1 var(--font-text); }
+  select.btn { appearance: none; min-width: 0; padding: 0 var(--s-5); font-family: var(--font-mono); }
+  .scrub { flex: 1; min-width: 240px; }
+  input[type=range] { flex: 1; min-width: 160px; height: 44px; accent-color: var(--action); background: none; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+
+  .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5) var(--s-5) var(--s-3); }
+  .legend { display: flex; gap: var(--s-5); flex-wrap: wrap; color: var(--muted); font: 500 13px/1.4 var(--font-text); margin-bottom: var(--s-3); }
+  .legend span { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .legend svg { overflow: visible; }
+  .panel-title { font: 500 13px/1.4 var(--font-text); color: var(--ink); margin: var(--s-4) 0 var(--s-1); }
+  .chart-wrap { position: relative; }
+  canvas { display: block; width: 100%; }
+  #tooltip { position: absolute; pointer-events: none; background: var(--bg); border: 1px solid var(--line-strong);
+             border-radius: var(--r-md); padding: var(--s-2) var(--s-3); font: 400 13px/1.6 var(--font-mono);
+             font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 2;
+             opacity: 0; transform: scale(0.97); transform-origin: top left;
+             transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out); }
+  #tooltip.is-visible { opacity: 1; transform: none; }
+  #tooltip.is-flipped { transform-origin: top right; }
+  #tooltip .k { color: var(--muted); font-family: var(--font-text); }
+
+  details { margin-top: var(--s-5); border-top: 1px solid var(--line); padding-top: var(--s-4); }
+  summary { cursor: pointer; color: var(--ink); font-weight: 500; min-height: 44px; display: flex; align-items: center;
+            gap: var(--s-2); list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+                    transform: rotate(-45deg); transition: transform 200ms var(--ease-out); }
+  details[open] summary::before { transform: rotate(45deg); }
+  summary:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .table-scroll { max-height: 420px; overflow: auto; }
+  table { border-collapse: collapse; margin-top: var(--s-2); font: 400 14px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
+  th, td { padding: var(--s-2) var(--s-6) var(--s-2) 0; text-align: right; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font: 500 13px/1.4 var(--font-text); position: sticky; top: 0; background: var(--bg); }
+  .note { color: var(--ink); font-size: 16px; margin: var(--s-4) 0 0; }
+
+  [data-enter] > * { animation: enter 300ms var(--ease-out) both; }
+  [data-enter] > *:nth-child(2) { animation-delay: 50ms; }
+  [data-enter] > *:nth-child(3) { animation-delay: 90ms; }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    [data-enter] > * { animation-name: fade; animation-duration: 200ms; }
+    .btn, .btn--primary::after, summary::before { transition: background-color 150ms ease; }
+    .btn:active { transform: none; filter: brightness(.9); }
+    #tooltip { transform: none; }
+  }
+  @media (max-width: 899px) { .stats { grid-template-columns: repeat(2, 1fr); } .stat:last-child { grid-column: 1 / -1; } }
+  @media (max-width: 639px) {
+    .controls .btn { flex: 1; }
+    .stat dd { font-size: 22px; }
+    .nav-meta { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <span class="wordmark">adversarial-agent replay</span>
+    <span class="nav-meta" id="nav-meta"></span>
+  </div>
+</header>
+<main id="top">
+  <section class="viewer">
+  <div class="wrap">
+    <div class="head" data-enter>
+      <h1 id="title">Market-maker replay</h1>
+      <p class="lead" id="subtitle"></p>
+      <p class="fact" id="fact"></p>
+    </div>
+
+    <dl class="stats" aria-label="Values at the playback position">
+      <div class="stat"><dt>Time</dt><dd id="t-time">0.0 s</dd></div>
+      <div class="stat"><dt>Regime</dt><dd id="t-regime">-</dd></div>
+      <div class="stat"><dt>Inventory, lots</dt><dd id="t-pos">0</dd></div>
+      <div class="stat"><dt>PnL, marked conservatively</dt><dd id="t-pnl">0.00</dd></div>
+      <div class="stat"><dt>Fills so far</dt><dd id="t-fills">0</dd></div>
+    </dl>
+
+    <div class="controls">
+      <button class="btn btn--primary" id="play" aria-label="Play or pause the replay (space)">Play</button>
+      <button class="btn btn--secondary" id="restart">Restart</button>
+      <label class="speed" for="speed">Speed
+        <select class="btn btn--secondary" id="speed">
+          <option value="1">1×</option><option value="5" selected>5×</option>
+          <option value="20">20×</option><option value="60">60×</option>
+        </select>
+      </label>
+      <label class="speed scrub" for="scrub">Position
+        <input id="scrub" type="range" min="0" value="0">
+      </label>
+    </div>
+
+    <div class="panel card" aria-label="Charts">
+      <div class="legend" aria-label="Legend">
+        <span><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="var(--value)" stroke-width="2" stroke-dasharray="2 3"/></svg>True value (hidden from the agent)</span>
+        <span><svg width="22" height="10" aria-hidden="true"><rect x="0" y="0" width="22" height="10" rx="2" fill="var(--band)"/></svg>Market best bid to best ask</span>
+        <span><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="var(--bid)" stroke-width="2"/></svg>Agent bid</span>
+        <span><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="var(--ask)" stroke-width="2" stroke-dasharray="6 3"/></svg>Agent ask</span>
+        <span><svg width="12" height="10" aria-hidden="true"><path d="M6 0 L12 10 L0 10 Z" fill="var(--bid)"/></svg>Agent bought</span>
+        <span><svg width="12" height="10" aria-hidden="true"><path d="M0 0 L12 0 L6 10 Z" fill="var(--ask)"/></svg>Agent sold</span>
+      </div>
+      <div class="chart-wrap" id="wrap">
+        <div class="panel-title">Price, with the market regime shaded across the top</div>
+        <canvas id="price" height="330" role="img" aria-label="Price chart: true value, market spread, agent quotes and fills"></canvas>
+        <div class="panel-title">Inventory in lots; dashed lines are the position limit</div>
+        <canvas id="inventory" height="130" role="img" aria-label="Inventory over time"></canvas>
+        <div class="panel-title">PnL in price units, longs marked at the bid and shorts at the ask</div>
+        <canvas id="pnl" height="130" role="img" aria-label="PnL over time"></canvas>
+        <div id="tooltip" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <details>
+      <summary>Every fill as a table</summary>
+      <div class="table-scroll">
+        <table><thead><tr><th>Time, s</th><th>Side</th><th>Price</th><th>Lots</th></tr></thead><tbody id="fills"></tbody></table>
+      </div>
+    </details>
+    <p class="note" id="note"></p>
+  </div>
+  </section>
+</main>
+
+<script id="trace" type="application/json">__TRACE__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("trace").textContent);
+const n = D.t.length;
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = (v, d = 2) => v === null || v === undefined ? "-" : v.toFixed(d);
+const signed = v => (v >= 0 ? "+" : "") + v.toFixed(2);
+const M = { left: 62, right: 14, top: 8, bottom: 22 };
+const STRIP = 18;
+
+const STRATEGY_NAMES = {
+  fixed_spread: "The fixed-spread baseline",
+  as_no_filter: "The Avellaneda-Stoikov agent without its toxicity filter",
+  as_toxicity_filter: "The Avellaneda-Stoikov agent with its toxicity filter",
+};
+const label = name => name.replaceAll("_", " ");
+const title = document.getElementById("title");
+title.textContent = `${STRATEGY_NAMES[D.meta.strategy] || label(D.meta.strategy)} against ${label(D.meta.scenario)}. `;
+const runOn = document.createElement("span");
+runOn.className = "muted";
+runOn.textContent = `Seed ${D.meta.seed}, ${D.meta.duration_s} simulated seconds.`;
+title.append(runOn);
+document.getElementById("subtitle").textContent =
+  "Watch where the agent quoted, what it bought and sold, and how its inventory and profit moved as the market changed.";
+document.getElementById("fact").textContent =
+  `Final PnL after flattening ${signed(D.meta.final_pnl)} · ${D.meta.violations} invariant violations · ` +
+  `kill switch ${D.meta.kill_reason || "not tripped"}`;
+document.getElementById("nav-meta").textContent = `${D.meta.scenario} · seed ${D.meta.seed}`;
+document.getElementById("note").textContent =
+  "Each point is a 100 ms sample. The true value is what informed bots see; the agent only sees the book.";
+
+const segments = [];
+D.regime.forEach((r, i) => {
+  if (!segments.length || segments[segments.length - 1].r !== r) segments.push({ r, from: i, to: i });
+  else segments[segments.length - 1].to = i;
+});
+
+function extent(arrays, pad) {
+  let lo = Infinity, hi = -Infinity;
+  for (const a of arrays) for (const v of a) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const p = (hi - lo) * pad || 1;
+  return [lo - p, hi + p];
+}
+const priceRange = extent([D.value, D.bid, D.ask, D.agent_bid, D.agent_ask], 0.05);
+const invRange = [-D.meta.limit * 1.08, D.meta.limit * 1.08];
+const pnlRange = extent([D.pnl, [0]], 0.1);
+
+function setup(canvas) {
+  const ratio = window.devicePixelRatio || 1;
+  // Setting canvas.height rewrites the height attribute, so the design height is read once
+  // and kept; reading the attribute each time grows the chart by the pixel ratio per redraw.
+  canvas.dataset.cssHeight ??= canvas.getAttribute("height");
+  const w = canvas.clientWidth, h = Number(canvas.dataset.cssHeight);
+  canvas.width = w * ratio; canvas.height = h * ratio; canvas.style.height = h + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return { ctx, w, h };
+}
+
+function scales(w, h, range, top) {
+  const x = i => M.left + (D.t[i] / D.meta.duration_s) * (w - M.left - M.right);
+  const y = v => top + (1 - (v - range[0]) / (range[1] - range[0])) * (h - top - M.bottom);
+  return { x, y };
+}
+
+function niceTicks(range, target) {
+  const raw = (range[1] - range[0]) / target;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(st => st >= raw);
+  const ticks = [];
+  for (let v = Math.ceil(range[0] / step) * step; v <= range[1] + 1e-9; v += step) ticks.push(v);
+  return ticks;
+}
+
+function axes(ctx, w, h, range, top, s, decimals) {
+  ctx.font = `13px ${css("--font-mono")}`;
+  ctx.fillStyle = css("--text-secondary");
+  ctx.strokeStyle = css("--grid");
+  ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const v of niceTicks(range, 4)) {
+    const yy = Math.round(s.y(v)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(M.left, yy); ctx.lineTo(w - M.right, yy); ctx.stroke();
+    ctx.fillText(v.toFixed(decimals), M.left - 8, yy);
+  }
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const plotWidth = w - M.left - M.right;
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300].find(st => plotWidth / (D.meta.duration_s / st) >= 56) || 600;
+  for (let t = 0; t <= D.meta.duration_s; t += step) {
+    const xx = M.left + (t / D.meta.duration_s) * (w - M.left - M.right);
+    ctx.fillText(t + "s", xx, h - M.bottom + 6);
+  }
+}
+
+function line(ctx, s, values, end, color, dash, stepped) {
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dash); ctx.lineJoin = "round";
+  ctx.beginPath();
+  let drawing = false;
+  for (let i = 0; i <= end; i++) {
+    const v = values[i];
+    if (v === null) { drawing = false; continue; }
+    if (!drawing) { ctx.moveTo(s.x(i), s.y(v)); drawing = true; continue; }
+    if (stepped) ctx.lineTo(s.x(i), s.y(values[i - 1]));
+    ctx.lineTo(s.x(i), s.y(v));
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+}
+
+function drawPrice(end) {
+  const { ctx, w, h } = setup(document.getElementById("price"));
+  const s = scales(w, h, priceRange, M.top + STRIP + 4);
+  ctx.clearRect(0, 0, w, h);
+  segments.forEach((seg, k) => {
+    const x0 = s.x(seg.from), x1 = seg.to + 1 < n ? s.x(seg.to + 1) : w - M.right;
+    ctx.fillStyle = css(k % 2 ? "--regime-b" : "--regime-a");
+    ctx.fillRect(x0, M.top, x1 - x0, h - M.top - M.bottom);
+    ctx.fillStyle = css("--text-secondary"); ctx.font = `13px ${css("--font-mono")}`;
+    ctx.textAlign = "left"; ctx.textBaseline = "top";
+    const label = D.regime_names[seg.r];
+    if (ctx.measureText(label).width + 8 < x1 - x0) ctx.fillText(label, x0 + 4, M.top + 3);
+  });
+  axes(ctx, w, h, priceRange, M.top + STRIP + 4, s, 2);
+  ctx.fillStyle = css("--band");
+  for (let i = 1; i <= end; i++) {
+    if (D.bid[i] === null || D.ask[i] === null) continue;
+    const x0 = s.x(i - 1), x1 = s.x(i);
+    ctx.fillRect(x0, s.y(D.ask[i]), Math.max(1, x1 - x0), s.y(D.bid[i]) - s.y(D.ask[i]));
+  }
+  line(ctx, s, D.value, end, css("--value"), [2, 3], false);
+  line(ctx, s, D.agent_bid, end, css("--bid"), [], true);
+  line(ctx, s, D.agent_ask, end, css("--ask"), [6, 3], true);
+  const now = D.t[end];
+  for (const [t, side, px, qty] of D.fills) {
+    if (t > now) break;
+    const xx = M.left + (t / D.meta.duration_s) * (w - M.left - M.right), yy = s.y(px);
+    const size = 4 + Math.min(4, qty / 2);
+    ctx.fillStyle = css(side > 0 ? "--bid" : "--ask");
+    ctx.strokeStyle = css("--surface-1"); ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (side > 0) { ctx.moveTo(xx, yy - size); ctx.lineTo(xx + size, yy + size); ctx.lineTo(xx - size, yy + size); }
+    else { ctx.moveTo(xx - size, yy - size); ctx.lineTo(xx + size, yy - size); ctx.lineTo(xx, yy + size); }
+    ctx.closePath(); ctx.stroke(); ctx.fill();
+  }
+  return s;
+}
+
+function drawSeries(id, values, range, end, decimals, guides) {
+  const { ctx, w, h } = setup(document.getElementById(id));
+  const s = scales(w, h, range, M.top);
+  ctx.clearRect(0, 0, w, h);
+  axes(ctx, w, h, range, M.top, s, decimals);
+  ctx.strokeStyle = css("--text-secondary"); ctx.lineWidth = 1;
+  for (const [v, dash] of guides) {
+    ctx.setLineDash(dash); ctx.beginPath();
+    ctx.moveTo(M.left, s.y(v)); ctx.lineTo(w - M.right, s.y(v)); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  line(ctx, s, values, end, css("--bid"), [], id === "inventory");
+  return s;
+}
+
+let cursor = 0, playing = false, hover = null, lastFrame = null, simTime = 0;
+const scrub = document.getElementById("scrub");
+scrub.max = n - 1;
+
+function render() {
+  const price = drawPrice(cursor);
+  drawSeries("inventory", D.position, invRange, cursor, 0, [[0, []], [D.meta.limit, [4, 4]], [-D.meta.limit, [4, 4]]]);
+  const pnl = drawSeries("pnl", D.pnl, pnlRange, cursor, 2, [[0, []]]);
+  const fillsSoFar = D.fills.filter(f => f[0] <= D.t[cursor]).length;
+  document.getElementById("t-time").textContent = D.t[cursor].toFixed(1) + " s";
+  document.getElementById("t-regime").textContent = D.regime_names[D.regime[cursor]];
+  document.getElementById("t-pos").textContent = (D.position[cursor] > 0 ? "+" : "") + D.position[cursor];
+  document.getElementById("t-pnl").textContent = signed(D.pnl[cursor]);
+  document.getElementById("t-fills").textContent = fillsSoFar;
+  scrub.value = cursor;
+  drawHover(price);
+}
+
+function drawHover(priceScale) {
+  const tip = document.getElementById("tooltip");
+  if (hover === null) { tip.classList.remove("is-visible"); return; }
+  const i = Math.min(hover, cursor);
+  for (const id of ["price", "inventory", "pnl"]) {
+    const c = document.getElementById(id), ctx = c.getContext("2d");
+    const xx = Math.round(priceScale.x(i)) + 0.5;
+    ctx.strokeStyle = css("--cursor"); ctx.globalAlpha = 0.35; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(xx, M.top); ctx.lineTo(xx, c.clientHeight - M.bottom); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  tip.innerHTML =
+    `<div><b>${D.t[i].toFixed(1)} s</b> <span class="k">${D.regime_names[D.regime[i]]}</span></div>` +
+    `<div><span class="k">True value</span> ${fmt(D.value[i])}</div>` +
+    `<div><span class="k">Market</span> ${fmt(D.bid[i])} / ${fmt(D.ask[i])}</div>` +
+    `<div><span class="k">Agent</span> ${fmt(D.agent_bid[i])} / ${fmt(D.agent_ask[i])}</div>` +
+    `<div><span class="k">Inventory</span> ${D.position[i]} lots</div>` +
+    `<div><span class="k">PnL</span> ${signed(D.pnl[i])}</div>`;
+  tip.classList.add("is-visible");
+  const wrap = document.getElementById("wrap").getBoundingClientRect();
+  const x = priceScale.x(i);
+  const flip = x + tip.offsetWidth + 24 > wrap.width;
+  tip.classList.toggle("is-flipped", flip);
+  tip.style.left = (flip ? x - tip.offsetWidth - 12 : x + 12) + "px";
+  tip.style.top = "30px";
+}
+
+function frame(ts) {
+  if (!playing) return;
+  if (lastFrame !== null) simTime += (ts - lastFrame) / 1000 * Number(document.getElementById("speed").value);
+  lastFrame = ts;
+  while (cursor < n - 1 && D.t[cursor + 1] <= simTime) cursor++;
+  render();
+  if (cursor >= n - 1) { setPlaying(false); return; }
+  requestAnimationFrame(frame);
+}
+
+function setPlaying(on) {
+  playing = on;
+  document.getElementById("play").textContent = on ? "Pause" : "Play";
+  if (on) {
+    if (cursor >= n - 1) cursor = 0;
+    simTime = D.t[cursor]; lastFrame = null;
+    requestAnimationFrame(frame);
+  }
+}
+
+document.getElementById("play").onclick = () => setPlaying(!playing);
+document.getElementById("restart").onclick = () => { cursor = 0; simTime = 0; render(); };
+scrub.oninput = () => { if (playing) setPlaying(false); cursor = Number(scrub.value); simTime = D.t[cursor]; render(); };
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && e.target.tagName !== "BUTTON") { e.preventDefault(); setPlaying(!playing); }
+});
+document.getElementById("wrap").addEventListener("mousemove", e => {
+  const c = document.getElementById("price"), r = c.getBoundingClientRect();
+  const frac = (e.clientX - r.left - M.left) / (r.width - M.left - M.right);
+  if (frac < 0 || frac > 1) { hover = null; render(); return; }
+  const t = frac * D.meta.duration_s;
+  let i = 0;
+  while (i < n - 1 && D.t[i + 1] <= t) i++;
+  hover = i; render();
+});
+document.getElementById("wrap").addEventListener("mouseleave", () => { hover = null; render(); });
+window.addEventListener("resize", render);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+
+document.getElementById("fills").innerHTML = D.fills.map(([t, side, px, qty]) =>
+  `<tr><td>${t.toFixed(2)}</td><td>${side > 0 ? "Buy" : "Sell"}</td><td>${px.toFixed(2)}</td><td>${qty}</td></tr>`).join("");
+
+cursor = n - 1;
+render();
+</script>
+</body>
+</html>

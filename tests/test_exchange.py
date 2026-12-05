@@ -1,8 +1,8 @@
 import unittest
 
-from mm.core.config import FeeConfig
-from mm.core.types import Side
-from mm.sim.exchange import Exchange
+from adversarial_agent.core.config import FeeConfig
+from adversarial_agent.core.types import Side
+from adversarial_agent.sim.exchange import Exchange
 
 
 class ExchangeTest(unittest.TestCase):

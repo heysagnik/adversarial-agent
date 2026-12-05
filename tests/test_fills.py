@@ -2,10 +2,10 @@
 
 import unittest
 
-from mm.book.own_orders import FillOutcome
-from mm.core.actions import PlaceLimit
-from mm.core.events import Fill
-from mm.core.types import Side
+from adversarial_agent.book.own_orders import FillOutcome
+from adversarial_agent.core.actions import PlaceLimit
+from adversarial_agent.core.events import Fill
+from adversarial_agent.core.types import Side
 from tests.helpers import ManualClock, make_agent, tight_config
 
 
