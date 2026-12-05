@@ -1,78 +1,89 @@
-# Submission
+# Problem 3 – Adversarial Market-Making Agent
 
-> Draft. The official 8-section template has not been applied yet; only the mandatory
-> AI Assistance Audit Log is filled in, as flaws are logged when they happen.
+**Candidate Name:** Sagnik Sahoo
+**Institution & Roll Identifier:** [VIT ,Bhopal | 23BCE11649]
+**GitHub Repository Link:** [URL]
+**Target Commit Hash:** [SHA]
 
-## AI Assistance Audit Log
+## 1. Problem Definition
 
-| Tool | Used for |
+A market maker earns the spread by quoting both sides, but every fill is a counterparty's choice. Informed traders, snipers and spoofers trade when our quote is wrong. The agent must profit from uninformed flow, detect and avoid toxic flow, and never breach risk limits, whatever arrives.
+
+## 2. Solution Approach
+
+1. `make run` builds a pinned container, runs 56 tests, then evaluates 3 strategies × 10 scenarios × 8 seeds into `out/report.md`.
+2. Each event passes through **book → signals → quoter → risk gate**; only the gate emits orders.
+
+| Decision | Rationale |
 |---|---|
-| Claude Code (Claude Sonnet 5.5) | Initial implementation of the engine, agent, tests and docs |
+| Python standard library only | Nothing to pin beyond the base image digest |
+| Markout-only toxicity | Trade-flow signal lowered PnL in every tuning scenario |
 
-### Flaw 1: quotes priced off the agent's own orders
+## 3. User Interface
 
-- **Symptom.** The first simulation run crashed with `ValueError: cannot convert float NaN to integer`
-  in the quoter. Logged inputs showed a best ask near 1e177 and infinite variance.
-- **Diagnosis.** The AI-written agent computed fair price from the raw top of book. When the
-  agent's ask was the only ask, the mid included its own quote: a wider spread raised the
-  ask, which raised the mid, which raised the realised variance, which widened the spread
-  again until it overflowed.
-- **Fix.** Fair price, volatility and markouts now use only liquidity that is not the agent's
-  (`signals/fair.py::external_top`, `book/own_orders.py::resting_qty_at`). If a side is only
-  ours, the fair price is not updated, and a fair price older than the stale threshold halts
-  quoting. Covered by `test_external_top_ignores_side_that_is_only_ours` and the simulated
-  invariant tests.
+A live terminal stream shows regime, quotes, inventory, PnL and fills. An offline HTML replay charts price, inventory and PnL with playback, scrubbing and hover.
 
-### Flaw 2: weak first draft of the fault tests
+## 4. System Architecture & Technical Approach
 
-- **Symptom.** The first stale-data and drawdown tests passed but could not fail: one assertion
-  was `cancels or not live_orders` evaluated on end-of-run state, and the drawdown test located
-  the kill point with a condition that assumed its own conclusion.
-- **Fix.** The test recorder now snapshots `halted`, `kill_reason` and uncancelled orders after
-  every event, and the tests assert on every event inside the fault window. All invariant tests
-  were then checked by deliberately breaking the code they guard (limit check, overfill check,
-  dedupe, cancel on halt, self-cross check, seeding, drawdown kill); each break made a test fail.
+- **Quoting:** Avellaneda-Stoikov. Reservation price r = s − qγσ²T; half-spread γσ²T/2 + ln(1+γ/k)/γ, floored at fee plus one tick.
+- **Fair price:** microprice from external liquidity only; our own orders are excluded.
+- **Volatility:** time-decayed realised variance.
+- **Toxicity:** per-side EWMA of markouts (mid move 1 s after our fills) widens and shrinks a side; in practice it never reaches the pull threshold.
+- **Exchange:** price-time priority; a bisect-sorted price list (O(log n) insert) over a FIFO deque per level (O(1) queue). Latency channels are FIFO with 1–10 ms jitter.
+- **Market:** liquidity provider, competing market maker, noise, informed, momentum, spoofer, sniper and a learning spoofer; regimes, news jumps, price impact.
 
-### Flaw 3: tests coupled to default parameters
+## 5. Invariants, Concurrency & Edge Conditions
 
-- **Symptom.** After tuning changed the defaults, two tests failed: the drawdown kill test
-  never breached its 200 tick-lot limit because the tuned agent no longer lost that much, and
-  the inventory-skew test saw a 0.8-tick skew vanish in rounding.
-- **Diagnosis.** The AI-written tests used default strategy parameters, so they tested the
-  current tuning rather than the property.
-- **Fix.** The fault test injects the breach with a 1 tick-lot limit, and the strategy tests set
-  their parameters explicitly. Assertions were unchanged.
+Guaranteed by the risk gate and checked against the exchange's own records:
 
-### Flaw 4: terminal viewer silently dropped fills
+- Worst-case position (position + every order that could still fill, pending cancels included) ≤ limit.
+- No fill applied twice or beyond order size; unknown, wrong-side or excess fills latch the kill switch.
+- Never self-crosses; post-only; size bounds; unique order ids.
+- Ledger equals a rebuild from the fill log and the exchange.
+- Stale data halts and cancels until fresh; drawdown breach latches the kill switch.
+- Same seed → identical output.
 
-- **Symptom.** In the first version of `adversarial_agent.view.watch`, printing every Nth tick showed only
-  the fills from the printed tick; fills from skipped ticks vanished from the display.
-- **Diagnosis.** Found on review of the first live run: the fill column was built from the
-  printed snapshot alone.
-- **Fix.** Fills from skipped ticks are carried to the next printed line, covered by
-  `test_printer_paces_and_keeps_fills_from_skipped_ticks`.
+Tests cover fuzzed event sequences (duplicates, overfills, reordering), feed outages, 20–80 ms latency, tight limits under adversarial flow, the sniper and adaptive spoofer. Each invariant test was confirmed by breaking its code. The full evaluation records 0 violations.
 
-### Flaw 5: replay charts grew without limit on hover
+## 6. Empirical Benchmarks
 
-- **Symptom.** Reported by the developer: moving the cursor over the replay charts made them grow
-  taller and taller. Reproduced in headless Chrome at a 1.5 pixel ratio: 30 mouse moves took each
-  chart from 330px to 22,369,620px.
-- **Diagnosis.** The AI-written canvas setup read the chart's height from its `height` attribute on
-  every redraw, then set `canvas.height` to that times the pixel ratio, which rewrites the same
-  attribute. On any screen with display scaling the height compounded on each redraw, and hover
-  redraws on every mouse move. The AI's own browser check ran at a pixel ratio of 1, where the bug
-  cannot appear.
-- **Fix.** The design height is read once into `data-css-height` and reused. Verified at a 1.5 pixel
-  ratio: heights stay 330, 130 and 130 after 30 moves.
+Environment: CPython 3.12.9, Docker on Windows 11 (linuxkit x86_64), report seeds 0–7, 30 s per run, tuning on separate seeds 1000+. PnL in price units, ± 95% CI.
 
-### Flaw 6: a toxicity signal that lowered profit
+| Scenario | Fixed spread | AS, no filter | AS + filter |
+|---|---|---|---|
+| mixed | 0.5 ± 0.3 | 1.3 ± 0.3 | **1.5 ± 0.2** |
+| adaptive_adversaries | −2.5 ± 2.2 | −0.8 ± 0.8 | **−0.2 ± 0.6** |
+| heldout_high_vol | −0.5 ± 2.1 | −0.5 ± 0.7 | **−0.2 ± 0.7** |
+| heldout_news_shocks | 1.5 ± 6.8 | −3.2 ± 2.7 | −1.1 ± 1.9 |
+| heldout_slow_feed | 0.6 ± 0.4 | **1.7 ± 0.4** | 1.6 ± 0.2 |
 
-- **Symptom.** The AI-designed filter scored toxicity from markouts and trade-flow imbalance; in
-  `adaptive_adversaries` the filtered agent earned less than the unfiltered one (3.1 vs 5.2).
-- **Diagnosis.** An ablation on tuning seeds showed the flow component lowered PnL in every
-  tuning scenario: noise and spoofed trades move it, so it widened quotes when nothing toxic was
-  happening. A counterparty breakdown showed the real losses come from about a tenth of fills
-  (sniper and informed bots, about -2.7 ticks per lot), which the flow signal could not isolate.
-  The AI's next idea, a post-fill guard, was also tested and also lowered PnL.
-- **Fix.** Flow weight set to 0 by the tuning grid (`adversarial_agent.eval.tune --grid toxicity`); the guard
-  kept off by default and documented as a negative result in `README.md`.
+- Against adversaries the filter loses less, with lower drawdowns; intervals overlap.
+- Fixed spread's news-shock mean carries 9× the inventory.
+- Latency per event: p50 14 µs, p99 42 µs. Clone to report: 34 s.
+
+## 7. Trade-Off Analysis & Scalability Limits
+
+- **Simulated market instead of historical replay.** Recorded data cannot react to our quotes, so it cannot test adversaries that adapt to us. Cost: parameters are plausible, not calibrated to a real instrument.
+- **Python instead of Rust or C++.** Readable, dependency-free, fast to iterate. Cost: 14 µs per decision is ample here but far slower than a colocated production system.
+- **Worst-case exposure in the risk gate.** Orders awaiting cancellation still count toward the limit, so late acknowledgements never cause a breach. Cost: less size is quoted while cancels are in flight.
+
+At 10× scale, the single-threaded Python event loop is the bottleneck. Remediation:
+
+- Run independent seeds and scenarios in a process pool.
+- Move the matching engine to a compiled core behind the same interface.
+- Shard instruments, one agent per shard, behind a shared risk aggregator.
+
+## 8. AI Assistance Audit Log
+
+Tool: Claude Code (Claude Sonnet 5.5) for code, tests and docs, all reviewed and run.
+
+| # | Flaw generated by AI | Diagnosis and fix |
+|---|---|---|
+| 1 | Fair price included the agent's own quote: NaN crash, ask near 1e177 | Feedback loop (quote → mid → variance → wider quote). Exclude own liquidity; halt on stale fair price |
+| 2 | Fault tests that could not fail | Per-event recorder; each test mutation-checked |
+| 3 | Tests coupled to tuned defaults | Tests pinned their parameters; drawdown breach injected |
+| 4 | Viewer dropped fills on skipped ticks | Carried forward |
+| 5 | Replay charts grew without limit on hover | Canvas height re-read from an attribute it rewrote; cached once |
+| 6 | Toxicity filter lowered profit | Ablation showed the flow signal fired on noise; weight set to 0 |
+
+**Detail (Flaw 1).** Alone at the ask, the agent's own price set the mid, so each widening raised variance and widened again until overflow. Fair price now ignores our liquidity, and a stale fair price halts quoting.
